@@ -1,62 +1,84 @@
-/** Shared Tokyo Night look for every generated SVG: palette, text helpers, gradient and window chrome. */
-export const TOKYO_NIGHT = {
-  bg: "#1a1b26",
-  bgDark: "#16161e",
-  border: "#292e42",
-  fg: "#c0caf5",
-  comment: "#565f89",
-  blue: "#7aa2f7",
-  cyan: "#7dcfff",
-  purple: "#bb9af7",
-  green: "#9ece6a",
-  yellow: "#e0af68",
-  orange: "#ff9e64",
-  red: "#f7768e"
+import { readFileSync } from "node:fs";
+
+/** Same palette as ivanolivera.dev. `line` is for borders only, never for text. */
+export const COLORS = {
+  bg: "#080707",
+  surface: "#100f0f",
+  line: "#302f2d",
+  muted: "#888782",
+  mid: "#97968e",
+  text: "#cecdc3",
+  bright: "#dfded8",
+  accent: "#d0a215"
 } as const;
 
-const T = TOKYO_NIGHT;
-const GRADIENT_STEPS = 5;
+/** GitHub shows README pictures without network access, so each one carries its fonts.
+ * The keys are font-family names: never use a generic one such as "serif". */
+const FONTS = {
+  mono: { file: "jetbrains-mono-latin-400-normal", weight: 400, style: "normal", fallback: "monospace" },
+  ascii: { file: "jetbrains-mono-latin-700-normal", weight: 700, style: "normal", fallback: "monospace" },
+  display: { file: "newsreader-latin-200-normal", weight: 200, style: "normal", fallback: "serif" },
+  italic: { file: "newsreader-latin-200-italic", weight: 200, style: "italic", fallback: "serif" }
+} as const;
 
-/** Monospace stack without JetBrains Mono: its ligatures break ASCII art. */
-export const MONO_FONT = `ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace`;
+export type Font = keyof typeof FONTS;
+export const FONT_NAMES = Object.keys(FONTS) as Font[];
 
-/** Base `text` rule: monospace, preserved whitespace and ligatures disabled. */
-export const TEXT_STYLE = `text { font-family: ${MONO_FONT}; white-space: pre; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }`;
-
-export function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+export function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
 }
 
-export function mixHex(from: string, to: string, t: number): string {
-  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
-  return `#${[0, 1, 2]
-    .map((i) => Math.round(channel(from, i) + (channel(to, i) - channel(from, i)) * t).toString(16).padStart(2, "0"))
-    .join("")}`;
+export function round(value: number, digits = 1): number {
+  return Number(value.toFixed(digits));
 }
 
-/** Theme gradient in five steps: level 0 is cyan, mid levels blue, level 1 purple. */
-export function gradientColor(level: number): string {
-  const step = Math.min(GRADIENT_STEPS - 1, Math.floor(level * GRADIENT_STEPS));
-  const t = step / (GRADIENT_STEPS - 1);
-  return t <= 0.5 ? mixHex(T.cyan, T.blue, t * 2) : mixHex(T.blue, T.purple, (t - 0.5) * 2);
+interface TextStyle {
+  font: Font;
+  size: number;
+  fill: string;
+  anchor?: "start" | "middle" | "end";
+  spacing?: number;
+  className?: string;
 }
 
-/** Terminal window chrome (clip, background, title bar, dots, title, border) wrapped around `content`. */
-export function renderWindow(width: number, height: number, title: string, content: string): string {
-  return `<clipPath id="window"><rect width="${width}" height="${height}" rx="12"/></clipPath>
-  <g clip-path="url(#window)">
-    <rect width="${width}" height="${height}" fill="${T.bg}"/>
-    <rect width="${width}" height="36" fill="${T.bgDark}"/>
-    <circle cx="20" cy="18" r="6" fill="${T.red}"/>
-    <circle cx="40" cy="18" r="6" fill="${T.yellow}"/>
-    <circle cx="60" cy="18" r="6" fill="${T.green}"/>
-    <text class="title" x="${width / 2}" y="23" text-anchor="middle">${escapeXml(title)}</text>
-    ${content}
-  </g>
-  <rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="12" fill="none" stroke="${T.border}"/>`;
+export function text(x: number, y: number, value: string, style: TextStyle): string {
+  const { font, size, fill, anchor = "start", spacing, className } = style;
+  const extra = (spacing ? ` letter-spacing="${spacing}"` : "") + (className ? ` class="${className}"` : "");
+  return `<text x="${round(x)}" y="${round(y)}" font-family="${font}" font-size="${size}" fill="${fill}" text-anchor="${anchor}"${extra}>${escapeXml(value)}</text>`;
+}
+
+function fontRules(font: Font): string {
+  const { file, weight, style, fallback } = FONTS[font];
+  const data = readFileSync(new URL(`../assets/fonts/${file}.woff2`, import.meta.url)).toString("base64");
+  return `@font-face{font-family:${font};font-weight:${weight};font-style:${style};src:url(data:font/woff2;base64,${data}) format("woff2")}`
+    + `[font-family="${font}"]{font-family:${font},${fallback};font-weight:${weight};font-style:${style}}`;
+}
+
+interface Picture {
+  width: number;
+  height: number;
+  /** Description for screen readers. */
+  label: string;
+  body: string;
+  defs?: string;
+  /** Dark rounded card behind the content; without it the picture is transparent. */
+  card?: boolean;
+}
+
+export function renderSvg({ width, height, label, body, defs = "", card = false }: Picture): string {
+  const used = FONT_NAMES.filter((font) => body.includes(`font-family="${font}"`));
+  const plate = card
+    ? `<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="14" fill="${COLORS.bg}" stroke="${COLORS.line}"/>`
+    : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(label)}">
+<style>${used.map(fontRules).join("")}text{font-variant-ligatures:none;text-rendering:geometricPrecision}#face text{white-space:pre}</style>
+<defs>${defs}</defs>${plate}
+${body}
+</svg>
+`;
 }

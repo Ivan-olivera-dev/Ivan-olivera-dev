@@ -1,38 +1,33 @@
-/** Hand-written profile facts that do not come from the GitHub API. */
-export interface Profile {
-  username: string;
-  handle: string;
-  name: string;
-  role: string;
-  company: string;
-  location: string;
-  uptime: string;
-  stack: string;
-  focus: Array<{ title: string; detail: string }>;
-  links: Array<{ label: string; value: string }>;
+export interface Link {
+  /** Base name of its pictures in assets/. */
+  id: string;
+  label: string;
+  href: string;
 }
 
-/** Live GitHub numbers; `null` means unavailable and is rendered as a dash, never invented. */
-export interface ProfileStats {
-  repos: number | null;
-  stars: number | null;
-  followers: number | null;
-  contributions: number | null;
+/** Dates are ISO calendar days, both inclusive. */
+export interface Period {
+  from: string;
+  to: string;
 }
 
-export interface ProfileData extends Profile {
-  stats: ProfileStats;
-  languages: Array<{ name: string; percentage: number }>;
+export interface Day {
+  date: string;
+  count: number;
 }
 
-/** Commit habits from public repositories; `null` peaks mean there were no commits. */
-export interface Habits {
-  total: number;
-  /** Commits per local hour, index 0..23. */
-  byHour: number[];
-  /** Commits per local weekday, Monday first (index 0 = Mon .. 6 = Sun). */
-  byWeekday: number[];
-  peakHour: number | null;
-  peakWeekday: number | null;
-  timeZone: string;
+export interface Activity {
+  days: Day[];
+  /** Contributions in private repositories, already included in `days`. */
+  private: number;
+}
+
+/** ASCII artwork written by scripts/build_portrait.py. */
+export interface Portrait {
+  columns: number;
+  rows: string[];
+  /** Brightness of each character, "0" to "8". */
+  levels: string[];
+  /** First and last column covered by the person on each row. */
+  head: Array<[number, number] | null>;
 }

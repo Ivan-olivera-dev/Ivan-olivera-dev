@@ -1,13 +1,11 @@
-import { fetchProfileData } from "./github-client.ts";
-import { fetchCommitTimestamps } from "./habits.ts";
-import { PROFILE } from "./profile.ts";
-import { refreshCard } from "./refresh.ts";
+import { activityWindow } from "./activity.ts";
+import { fetchActivity } from "./github-client.ts";
+import { USERNAME } from "./profile.ts";
+import { refreshActivity } from "./refresh.ts";
 
-refreshCard({
+const outcome = await refreshActivity({
   root: process.cwd(),
-  fetchData: () => fetchProfileData(),
-  fetchHabits: () => fetchCommitTimestamps(PROFILE.username)
-}).catch((err) => {
-  console.error("Error generating profile card:", err);
-  process.exit(1);
+  fetch: () => fetchActivity(USERNAME, activityWindow(new Date()))
 });
+// The pictures are safe, but the daily run must not look healthy while the calendar ages.
+if (outcome === "kept") process.exitCode = 1;

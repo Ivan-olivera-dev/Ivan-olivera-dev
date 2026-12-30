@@ -1,0 +1,56 @@
+name: Refresh contribution calendar
+
+on:
+  schedule:
+    # Every day, away from midnight: GitHub is busiest then and may not have opened the new day
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - '.github/workflows/refresh.yml'
+
+permissions:
+  contents: write
+
+# Scheduled and push runs both commit to main; never let them overlap.
+concurrency:
+  group: profile-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test
+        run: npm test
+
+      # The repository token is enough: the profile already shares its private totals.
+      - name: Draw the calendar
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run refresh
+
+      - name: Commit the calendar if it changed
+        run: |
+          git add assets/activity.svg assets/activity-narrow.svg
+          if git diff --cached --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: refresh contribution calendar [skip ci]"
+          git pull --rebase
+          git push

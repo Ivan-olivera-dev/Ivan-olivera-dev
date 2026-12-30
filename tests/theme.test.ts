@@ -1,47 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TOKYO_NIGHT, escapeXml, mixHex, gradientColor, MONO_FONT, TEXT_STYLE, renderWindow } from "../src/theme.ts";
+import { readFileSync, readdirSync } from "node:fs";
+import { FONT_NAMES, escapeXml, renderSvg, text } from "../src/theme.ts";
+import { LINKS } from "../src/profile.ts";
+import { renderLink } from "../src/links.ts";
+import { staticPictures } from "../src/pictures.ts";
 
-test("S6: escapeXml escapes the five XML special characters", () => {
-  assert.equal(escapeXml(`a & b < c > d " e ' f`), "a &amp; b &lt; c &gt; d &quot; e &apos; f");
-  assert.equal(escapeXml("&lt;"), "&amp;lt;", "ampersand is escaped first, so entities are not reused");
-  assert.equal(escapeXml("plain"), "plain");
+test("text is escaped for XML", () => {
+  assert.equal(escapeXml(`<a & "b" 'c'>`), "&lt;a &amp; &quot;b&quot; &apos;c&apos;&gt;");
+  assert.ok(text(0, 0, "<&>", { font: "mono", size: 10, fill: "#fff" }).includes("&lt;&amp;&gt;"));
 });
 
-test("S6: mixHex returns the endpoints at 0 and 1 and the channel midpoint at 0.5", () => {
-  assert.equal(mixHex("#000000", "#ffffff", 0), "#000000");
-  assert.equal(mixHex("#000000", "#ffffff", 1), "#ffffff");
-  assert.equal(mixHex("#000000", "#ffffff", 0.5), "#808080");
-  assert.equal(mixHex("#102030", "#305070", 0.5), "#203850");
+test("only the fonts a picture uses are embedded", () => {
+  const body = text(0, 0, "x", { font: FONT_NAMES[0], size: 10, fill: "#fff" });
+  const svg = renderSvg({ width: 10, height: 10, label: "x", body });
+  assert.equal(svg.split("@font-face").length - 1, 1);
 });
 
-test("S2: gradientColor maps level 0/0.5/1 onto the cyan/blue/purple Tokyo Night stops", () => {
-  assert.equal(gradientColor(0), TOKYO_NIGHT.cyan);
-  assert.equal(gradientColor(0.5), TOKYO_NIGHT.blue);
-  assert.equal(gradientColor(1), TOKYO_NIGHT.purple);
+test("the portrait falls back to another fixed-width font", () => {
+  const body = text(0, 0, "x", { font: "ascii", size: 10, fill: "#fff" });
+  assert.ok(renderSvg({ width: 10, height: 10, label: "x", body }).includes('[font-family="ascii"]{font-family:ascii,monospace;'));
 });
 
-test("S2: the Tokyo Night palette keeps its background and the font stack disables ligatures", () => {
-  assert.equal(TOKYO_NIGHT.bg, "#1a1b26");
-  assert.ok(MONO_FONT.startsWith("ui-monospace"));
-  assert.ok(!MONO_FONT.includes("JetBrains"), "JetBrains Mono stays out of the stack");
-  assert.ok(TEXT_STYLE.includes(`font-family: ${MONO_FONT};`));
-  assert.ok(TEXT_STYLE.includes("font-variant-ligatures: none;"));
-  assert.ok(TEXT_STYLE.includes(`font-feature-settings: "liga" 0, "calt" 0;`));
-});
-
-test("S2: renderWindow draws Tokyo Night chrome around the content with an escaped title", () => {
-  const svg = renderWindow(300, 200, `a<b> & "c"`, "<text>body</text>");
-
-  assert.ok(svg.includes(`<clipPath id="window"><rect width="300" height="200" rx="12"/></clipPath>`));
-  assert.ok(svg.includes(`<rect width="300" height="200" fill="${TOKYO_NIGHT.bg}"/>`), "Tokyo Night background");
-  assert.ok(svg.includes(`<rect width="300" height="36" fill="${TOKYO_NIGHT.bgDark}"/>`), "title bar");
-  for (const color of [TOKYO_NIGHT.red, TOKYO_NIGHT.yellow, TOKYO_NIGHT.green]) {
-    assert.ok(svg.includes(`r="6" fill="${color}"`), `window dot ${color}`);
+test("the published cover and links are what the generator draws", async () => {
+  for (const [name, svg] of Object.entries(await staticPictures())) {
+    assert.equal(readFileSync(`assets/${name}`, "utf8"), svg, `${name} is outdated: run npm run build`);
   }
-  assert.ok(svg.includes(`>a&lt;b&gt; &amp; &quot;c&quot;</text>`), "title is escaped");
-  assert.ok(svg.includes(`x="150" y="23" text-anchor="middle"`), "title is centred");
-  assert.ok(svg.includes(`stroke="${TOKYO_NIGHT.border}"`), "border");
-  assert.ok(svg.indexOf("<text>body</text>") > svg.indexOf("text-anchor"), "content sits after the title");
-  assert.ok(svg.indexOf("<text>body</text>") < svg.indexOf("</g>"), "content is clipped to the window");
+});
+
+test("no embedded font takes the name of a generic family, which would show a system font", () => {
+  for (const font of FONT_NAMES) {
+    assert.ok(!["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math", "emoji"].includes(font), font);
+  }
+});
+
+test("links use readable ink in each GitHub theme", () => {
+  assert.equal(LINKS.length, 3);
+  for (const { label } of LINKS) {
+    assert.ok(renderLink(label, "dark").includes("#cecdc3"));
+    assert.ok(renderLink(label, "light").includes("#100f0f"));
+    assert.ok(renderLink(label, "dark").includes(`aria-label="${label}"`));
+  }
+});
+
+test("every generated picture is self-contained and has no active content", () => {
+  const files = readdirSync("assets").filter((name) => name.endsWith(".svg")).sort();
+  assert.deepEqual(files, [
+    "activity-narrow.svg", "activity.svg", "cover-narrow.svg", "cover.svg", "email-dark.svg", "email-light.svg",
+    "linkedin-dark.svg", "linkedin-light.svg", "web-dark.svg", "web-light.svg"
+  ]);
+  for (const file of files) {
+    const svg = readFileSync(`assets/${file}`, "utf8");
+    for (const banned of ["<script", "<foreignObject", "<image", "href", "onload"]) {
+      assert.ok(!svg.includes(banned), `${file} contains ${banned}`);
+    }
+    for (const part of svg.split("url(").slice(1)) {
+      assert.ok(part.startsWith("data:font/woff2") || part.startsWith("#"), `${file} loads something external`);
+    }
+    assert.ok(Buffer.byteLength(svg) < 300_000, `${file} is too heavy`);
+  }
 });
