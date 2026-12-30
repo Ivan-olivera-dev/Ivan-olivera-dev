@@ -33,14 +33,14 @@ jobs:
         with:
           node-version: 22
 
-      - name: Test
-        run: npm test
-
       # The repository token is enough: the profile already shares its private totals.
       - name: Draw the calendar
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: npm run refresh
+
+      - name: Test
+        run: npm test
 
       - name: Commit the calendar if it changed
         run: |
